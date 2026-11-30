@@ -200,6 +200,66 @@ TEST(RangeDataCollatorTest, ThreeSensorsWithIntensities) {
   IntensitiesAreConsistent(output_3);
 }
 
+TEST(RangeDataCollatorTest, FourSortedRunsPreserveAllMeasurementsAndOrigins) {
+  const std::vector<std::string> ids{"a", "b", "c", "d"};
+  RangeDataCollator collator(ids);
+  sensor::TimedPointCloudOriginData output;
+  for (int sensor = 0; sensor < 4; ++sensor) {
+    sensor::TimedPointCloudData cloud{common::FromUniversal(1000000),
+                                      Eigen::Vector3f(sensor, 2.f, 3.f),
+                                      {},
+                                      {}};
+    for (int point = 0; point < 80; ++point) {
+      const int id = sensor * 80 + point;
+      // Two equal-time returns per sensor also exercise tie preservation.
+      cloud.ranges.push_back(
+          {Eigen::Vector3f(sensor, point, id),
+           static_cast<float>((point / 2 * 4 + sensor - 159) * 1e-5)});
+      cloud.intensities.push_back(id);
+    }
+    output = collator.AddRangeData(ids[sensor], std::move(cloud));
+    if (sensor < 3) {
+      EXPECT_TRUE(output.ranges.empty());
+    }
+  }
+  ASSERT_EQ(output.ranges.size(), 320u);
+  EXPECT_EQ(output.time, common::FromUniversal(1000000));
+  EXPECT_TRUE(ArePointTimestampsSorted(output));
+  std::vector<bool> seen(320, false);
+  for (const auto& measurement : output.ranges) {
+    const int id = static_cast<int>(measurement.intensity);
+    ASSERT_GE(id, 0);
+    ASSERT_LT(id, 320);
+    EXPECT_FALSE(seen[id]);
+    seen[id] = true;
+    const int sensor = id / 80;
+    const int point = id % 80;
+    EXPECT_EQ(measurement.point_time.position,
+              Eigen::Vector3f(sensor, point, id));
+    EXPECT_EQ(output.origins[measurement.origin_index],
+              Eigen::Vector3f(sensor, 2.f, 3.f));
+    EXPECT_FLOAT_EQ(measurement.point_time.time,
+                    static_cast<float>((point / 2 * 4 + sensor - 159) * 1e-5));
+  }
+  EXPECT_TRUE(
+      std::all_of(seen.begin(), seen.end(), [](bool value) { return value; }));
+}
+
+TEST(RangeDataCollatorTest,
+     AcceptedUnsortedFullRunStillSortsAndPreservesIntensity) {
+  RangeDataCollator collator({"sensor"});
+  auto cloud = CreateFakeRangeData(200, 300, true);
+  std::reverse(cloud.ranges.begin(), cloud.ranges.end() - 1);
+  std::reverse(cloud.intensities.begin(), cloud.intensities.end() - 1);
+  auto output = collator.AddRangeData("sensor", std::move(cloud));
+  ASSERT_EQ(output.ranges.size(), kNumSamples);
+  EXPECT_TRUE(ArePointTimestampsSorted(output));
+  IntensitiesAreConsistent(output);
+  for (int point = 0; point < kNumSamples; ++point)
+    EXPECT_NEAR(output.ranges[point].point_time.position.z(),
+                static_cast<float>(point) / (kNumSamples - 1), 1e-6);
+}
+
 }  // namespace
 }  // namespace mapping
 }  // namespace cartographer

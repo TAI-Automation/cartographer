@@ -60,6 +60,9 @@ sensor::TimedPointCloudOriginData RangeDataCollator::AddRangeData(
 sensor::TimedPointCloudOriginData RangeDataCollator::CropAndMerge() {
   sensor::TimedPointCloudOriginData result{current_end_, {}, {}};
   bool warned_for_dropped_points = false;
+  const auto by_time = [](const auto& a, const auto& b) {
+    return a.point_time.time < b.point_time.time;
+  };
   for (auto it = id_to_pending_data_.begin();
        it != id_to_pending_data_.end();) {
     sensor::TimedPointCloudData& data = it->second;
@@ -92,6 +95,7 @@ sensor::TimedPointCloudOriginData RangeDataCollator::CropAndMerge() {
           static_cast<float>(common::ToSeconds(data.time - current_end_));
       auto intensities_overlap_it =
           intensities.begin() + (overlap_begin - ranges.begin());
+      const auto run_start = result.ranges.size();
       result.ranges.reserve(result.ranges.size() +
                             std::distance(overlap_begin, overlap_end));
       for (auto overlap_it = overlap_begin; overlap_it != overlap_end;
@@ -103,6 +107,13 @@ sensor::TimedPointCloudOriginData RangeDataCollator::CropAndMerge() {
         point.point_time.time += time_correction;
         result.ranges.push_back(point);
       }
+      const auto middle = result.ranges.begin() + run_start;
+      // Real sensor runs are sorted. Retain the old full-run behavior for
+      // accepted unsorted clouds, then merge without sorting all sensors again.
+      if (!std::is_sorted(middle, result.ranges.end(), by_time)) {
+        std::sort(middle, result.ranges.end(), by_time);
+      }
+      std::inplace_merge(result.ranges.begin(), middle, result.ranges.end(), by_time);
     }
 
     // Drop buffered points until overlap_end.
@@ -121,11 +132,6 @@ sensor::TimedPointCloudOriginData RangeDataCollator::CropAndMerge() {
     }
   }
 
-  std::sort(result.ranges.begin(), result.ranges.end(),
-            [](const sensor::TimedPointCloudOriginData::RangeMeasurement& a,
-               const sensor::TimedPointCloudOriginData::RangeMeasurement& b) {
-              return a.point_time.time < b.point_time.time;
-            });
   return result;
 }
 
