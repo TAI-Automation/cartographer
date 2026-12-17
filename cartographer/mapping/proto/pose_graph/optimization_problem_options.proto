@@ -63,9 +63,8 @@ message OptimizationProblemOptions {
   // 3D only: fix Z.
   bool fix_z_in_3d = 13;
 
-  // 3D only: retain the first submap's initial rotation instead of refining
-  // its gravity alignment. Other poses and IMU constraints remain unchanged.
-  bool fix_initial_submap_rotation_in_3d = 26;
+  reserved 26;
+  reserved "fix_initial_submap_rotation_in_3d";
 
   // 3D only: activate online IMU extrinsics.
   bool use_online_imu_extrinsics_in_3d = 18;
